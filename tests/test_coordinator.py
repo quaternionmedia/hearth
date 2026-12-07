@@ -542,6 +542,33 @@ def test_a_hub_given_no_fire_serves_no_fire_route(hub):
     assert running.snapshot()["last"] == []
 
 
+@pytest.mark.parametrize(("caller", "status"), [
+    ("127.0.0.1", 200), ("127.8.8.8", 200), ("::1", 200), ("::ffff:127.0.0.1", 200),
+    ("192.0.2.7", 403), ("0.0.0.0", 403), ("2001:db8::7", 403), ("::ffff:192.0.2.7", 403),
+    ("localhost", 403), ("", 403),
+])
+def test_a_fire_is_answered_for_a_caller_on_loopback_only(caller, status):
+    """Mutation: the caller's address left unread -- red, each caller off loopback fires.
+    Mutation: a name counted as loopback -- red, ``localhost`` fires."""
+    fired: list[dict] = []
+    app = FastAPI()
+    app.include_router(coordinator.router(
+        lambda: None, lambda: coordinator.identity("test-hub", "test", "1"), table=TABLE,
+        fire=lambda cue, block: fired.append(cue) or list(block)))
+
+    with TestClient(app, client=(caller, 50000)) as client:
+        said = client.post("/family/fire", json={"cue": CUE, "family": {"leo": {}}})
+
+    assert said.status_code == status
+    assert len(fired) == (1 if status == 200 else 0)
+    if status == 403:
+        assert "its own machine only" in said.json()["detail"]
+
+
+def test_a_connection_that_names_no_caller_is_not_on_loopback():
+    assert not coordinator.on_loopback(None)
+
+
 @pytest.mark.parametrize(("sent", "status", "why"), [
     ({"content": b"{}", "headers": {"Content-Type": "text/plain"}}, 415, "application/json"),
     ({"content": b"{}"}, 415, "not nothing"),

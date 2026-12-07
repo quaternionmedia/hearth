@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import logging
 import os
@@ -379,6 +380,20 @@ family block in, the names the block held out. It raises ``NotFired`` to refuse.
 JSON = "application/json"
 
 
+def on_loopback(host: str | None) -> bool:
+    """Whether ``host``, a connection's far address, is this machine's loopback.
+
+    A name is not: only an address says so, an IPv6 one that carries an IPv4
+    loopback included. It is the connection's address, so a proxy on this
+    machine that forwards to the hub makes every caller of the proxy loopback.
+    """
+    try:
+        address = ipaddress.ip_address(host or "")
+    except ValueError:
+        return False
+    return (getattr(address, "ipv4_mapped", None) or address).is_loopback
+
+
 def router(coordinator: Callable[[], Coordinator | None], hub: Callable[[], dict], *,
            table: str = TABLE, tags: Iterable[str] = ("family",),
            fire: Fire | None = None) -> APIRouter:
@@ -396,9 +411,9 @@ def router(coordinator: Callable[[], Coordinator | None], hub: Callable[[], dict
     read at ``GET /family/``. Without one the route answers 404, and the hub
     fires only as its exemplar does. The body is JSON sent as
     ``application/json``, 415 otherwise, which a page of another origin cannot
-    send unasked; the route carries no open header. It asks for no account:
-    whoever reaches the hub's port can fire, so an exemplar passes ``fire``
-    only where that is so of its own triggers.
+    send unasked; the route carries no open header. It asks for no account
+    and answers a caller on this machine's loopback only, 403 for any other
+    (``on_loopback``), so whoever runs on the hub's machine can fire.
     """
     routes = APIRouter(prefix="/family", tags=list(tags))
 
@@ -407,6 +422,9 @@ def router(coordinator: Callable[[], Coordinator | None], hub: Callable[[], dict
         """Fire one cue and its family block, through the exemplar's own fire."""
         if fire is None:
             raise HTTPException(status_code=404, detail=f"{table} fires over no route")
+        if not on_loopback(request.client.host if request.client else None):
+            raise HTTPException(status_code=403,
+                                detail=f"{table} fires for a caller on its own machine only")
         sent = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if sent != JSON:
             raise HTTPException(status_code=415,
