@@ -86,6 +86,10 @@ hands one action to a name no table holds. A hub that takes it answers the
 name and records the delivery with its action, reaching nobody; a hub whose
 exemplar refuses it answers 422 and records nothing. Either conforms.
 
+The route is decided in `records/DRAFT-a-hub-is-fired-over-a-route.md` in the
+corpus: whose fire it is, who may call it, that a person decides each fire an
+agent makes, and what conforms.
+
 A delivery's row carries its action, so what a pull member is waiting for is
 read at `GET /family/`, where a read is nobody's delivery.
 
