@@ -33,7 +33,7 @@ from collections.abc import Callable
 from typing import Any, ClassVar
 
 CONTRACT = "family/1"
-CONFORMANCE = "0.0.2"  # the version of the contract's vector set this library replays
+CONFORMANCE = "0.0.3"  # the version of the contract's vector set this library replays
 
 Change = Callable[[], None]
 Follower = Callable[[dict], None]

@@ -103,9 +103,9 @@ when it cannot say.
 - **A fire never waits.** Each member has one queue, so its blocks arrive in
   the order they fired, and one HTTP client for the coordinator's life. Every
   request has a timeout.
-- **Every outcome is kept** at `GET /family/`: the member, how it went, the
-  status, the error, the milliseconds from the fire, and the instance that
-  took it. A member that is down, slow or refuses is recorded, never raised.
+- **Every outcome is kept** at `GET /family/`: the member, the action it was
+  sent, how it went, the status, the error, the milliseconds from the fire,
+  and the instance that took it. A member that is down, slow or refuses is recorded, never raised.
 - **It says what it is** at `GET /family/identity`, the instance being the
   process, so a coordinator remade when its settings change is the same
   instance to its members.

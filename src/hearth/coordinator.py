@@ -80,7 +80,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 CONTRACT = "family/1"  # the contract this coordinator keeps, both sides of it
-CONFORMANCE = "0.0.2"  # the version of the contract's vector set this coordinator replays
+CONFORMANCE = "0.0.3"  # the version of the contract's vector set this coordinator replays
 
 DEFAULT_TIMEOUT = 5.0  # seconds per delivery
 KEPT = 200  # outcomes listed at GET /family/, oldest dropped first
@@ -170,8 +170,11 @@ class Coordinator:
         fired = time.monotonic()
         told: list[Callable[[], None]] = []
         for name, action in family.items():
-            outcome = {"cue": cue, "member": name, "via": None, "status": None, "ms": None,
-                       "done": False, "error": None, "instance": None}
+            # The action is kept on the row, so what a pull member is waiting for
+            # is read at the audit and the read is nobody's delivery.
+            outcome = {"cue": cue, "member": name, "action": deepcopy(action), "via": None,
+                       "status": None, "ms": None, "done": False, "error": None,
+                       "instance": None}
             with self._lock:
                 self._last.append(outcome)
                 if name in self.members:
