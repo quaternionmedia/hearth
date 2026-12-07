@@ -48,7 +48,7 @@ OFF_MACHINE = re.compile(r"^(https?|ssh|git)://|^[\w.-]+@[\w.-]+:")
 # first. A commit that changes the template adds its digest here, and a test is
 # red until it does, so a release of hearth knows every template up to its own.
 KNOWN = ("daa4d36d4c5344f1", "81dd6354d2f5c4eb", "c40833899e4ec67a",
-         "4377c038ac23d90b")
+         "4377c038ac23d90b", "728ee5752f86518e")
 
 
 @dataclass

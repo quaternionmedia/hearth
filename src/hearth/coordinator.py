@@ -29,6 +29,9 @@ it reaches a member one of three ways:
   ``action`` events, at once and then as each block lands. The first read
   after a fire, by a request or by the stream, is the delivery.
 
+``POST /family/fire`` fires ``{"cue": {...}, "family": {name: action}}``
+through the exemplar's own fire, where the exemplar gives ``router`` one.
+
 ``GET /family/`` lists every member and each recent delivery's outcome: how it
 went, the HTTP status (``null`` when nothing answered), the milliseconds from
 the fire to the member's answer or first read, and the member instance that
@@ -76,7 +79,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 CONTRACT = "family/1"  # the contract this coordinator keeps, both sides of it
-CONFORMANCE = "0.0.1"  # the version of the contract's vector set this coordinator replays
+CONFORMANCE = "0.0.2"  # the version of the contract's vector set this coordinator replays
 
 DEFAULT_TIMEOUT = 5.0  # seconds per delivery
 KEPT = 200  # outcomes listed at GET /family/, oldest dropped first
@@ -365,16 +368,66 @@ def from_table(settings: dict | None, local: dict[str, Receive] | None = None, *
 # ---------------------------------------------------------------------------
 
 
+class NotFired(ValueError):
+    """An exemplar's fire refusing a cue: its message is the 422 ``POST /family/fire`` answers."""
+
+
+Fire = Callable[[dict, dict], Iterable[str]]
+"""An exemplar's own fire, as ``POST /family/fire`` calls it: the cue and its
+family block in, the names the block held out. It raises ``NotFired`` to refuse."""
+
+JSON = "application/json"
+
+
 def router(coordinator: Callable[[], Coordinator | None], hub: Callable[[], dict], *,
-           table: str = TABLE, tags: Iterable[str] = ("family",)) -> APIRouter:
-    """``GET /family/``, ``/family/identity``, ``/family/members/<name>`` and its ``/events``.
+           table: str = TABLE, tags: Iterable[str] = ("family",),
+           fire: Fire | None = None) -> APIRouter:
+    """``GET /family/``, ``/family/identity``, ``/family/members/<name>`` and its
+    ``/events``, and ``POST /family/fire``.
 
     ``coordinator()`` is the exemplar's running coordinator, found per request so
     the exemplar may make it after the routes mount and remake it when its
     settings change; until there is one, the index is empty and no name is a pull
     member. ``hub()`` is what the exemplar says it is (``identity``).
+
+    ``fire`` is the exemplar's own fire. Given one, ``POST /family/fire`` with
+    ``{"cue": {...}, "family": {name: action}}`` calls it and answers
+    ``{"named": [...]}``, the names the block held; each delivery's outcome is
+    read at ``GET /family/``. Without one the route answers 404, and the hub
+    fires only as its exemplar does. The body is JSON sent as
+    ``application/json``, 415 otherwise, which a page of another origin cannot
+    send unasked; the route carries no open header. It asks for no account:
+    whoever reaches the hub's port can fire, so an exemplar passes ``fire``
+    only where that is so of its own triggers.
     """
     routes = APIRouter(prefix="/family", tags=list(tags))
+
+    @routes.post("/fire")
+    async def fire_route(request: Request):
+        """Fire one cue and its family block, through the exemplar's own fire."""
+        if fire is None:
+            raise HTTPException(status_code=404, detail=f"{table} fires over no route")
+        sent = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if sent != JSON:
+            raise HTTPException(status_code=415,
+                                detail=f"a fire is sent as {JSON}, not {sent or 'nothing'}")
+        try:
+            body = json.loads(await request.body())
+        except ValueError:
+            raise HTTPException(status_code=422, detail="the body is not JSON") from None
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=422, detail="the body is not an object")
+        cue, block = body.get("cue"), body.get("family")
+        if not isinstance(cue, dict):
+            raise HTTPException(status_code=422, detail="cue is not an object")
+        if not isinstance(block, dict):
+            raise HTTPException(status_code=422, detail="family is not an object")
+        try:
+            # Off the event loop: an exemplar's fire may read a file.
+            named = await asyncio.get_running_loop().run_in_executor(None, fire, cue, block)
+        except NotFired as refusal:
+            raise HTTPException(status_code=422, detail=str(refusal)) from None
+        return {"named": [str(name) for name in named]}
 
     def not_pulled(name: str) -> HTTPException:
         return HTTPException(status_code=404, headers=OPEN,

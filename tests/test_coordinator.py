@@ -485,3 +485,115 @@ def test_an_exemplar_that_fires_on_a_beat_keeps_the_same_contract(fake_member, s
         assert conformance.check_hub(url, pull="lights").status == 0
     finally:
         running.close()
+
+
+# --- the fire route --------------------------------------------------------------
+
+@pytest.fixture()
+def firing(fake_member, serve):
+    """An exemplar that gives the route its own fire: a push member, a pull member,
+    and a fire that refuses one cue by name. Yields its URL, its coordinator and
+    the push member."""
+    stopper = fake_member("showstopper")
+    running = coordinator.from_table({"members": {"showstopper": stopper.url},
+                                      "pull": ["leo"]}, table=TABLE)
+
+    def fire(cue: dict, block: dict) -> list[str]:  # the exemplar's own
+        if cue.get("name") == "blackout":
+            raise coordinator.NotFired("this house fires no blackout over a route")
+        return running.fire(cue, block)
+
+    app = FastAPI()
+    app.include_router(coordinator.router(
+        lambda: running, lambda: coordinator.identity("test-hub", "test", "1"),
+        table=TABLE, fire=fire))
+    try:
+        yield serve(app), running, stopper
+    finally:
+        running.close()
+
+
+def test_a_fire_over_the_route_goes_through_the_exemplars_own_fire(firing):
+    """Mutation: the route answering before it calls ``fire`` -- red, nothing is received."""
+    url, running, stopper = firing
+
+    said = httpx.post(f"{url}/family/fire", json={
+        "cue": CUE, "family": {"showstopper": {"clock": "start"}, "leo": {"scene": "2"}}})
+
+    assert (said.status_code, said.json()) == (200, {"named": ["showstopper", "leo"]})
+    assert running.wait(10)
+    assert stopper.received == [{"cue": CUE, "action": {"clock": "start"}}]
+    assert httpx.get(f"{url}/family/members/leo").json() == {"cue": CUE,
+                                                             "action": {"scene": "2"}}
+    assert [(entry["member"], entry["via"]) for entry in
+            httpx.get(f"{url}/family/").json()["last"]] == [("showstopper", "push"),
+                                                           ("leo", "pull")]
+    assert "access-control-allow-origin" not in said.headers
+
+
+def test_a_hub_given_no_fire_serves_no_fire_route(hub):
+    """Mutation: the route falling back to the coordinator's fire -- red, a hub whose
+    exemplar gave none fires."""
+    running = hub.make({"pull": ["leo"]})
+
+    said = hub.client.post("/family/fire", json={"cue": CUE, "family": {"leo": {"scene": "2"}}})
+
+    assert said.status_code == 404 and "fires over no route" in said.json()["detail"]
+    assert running.snapshot()["last"] == []
+
+
+@pytest.mark.parametrize(("sent", "status", "why"), [
+    ({"content": b"{}", "headers": {"Content-Type": "text/plain"}}, 415, "application/json"),
+    ({"content": b"{}"}, 415, "not nothing"),
+    ({"content": b"not json", "headers": {"Content-Type": "application/json"}}, 422,
+     "not JSON"),
+    ({"json": ["cue"]}, 422, "body is not an object"),
+    ({"json": {"cue": "3", "family": {}}}, 422, "cue is not an object"),
+    ({"json": {"cue": CUE, "family": ["leo"]}}, 422, "family is not an object"),
+    ({"json": {"cue": {**CUE, "name": "blackout"}, "family": {"leo": {}}}}, 422,
+     "this house fires no blackout"),
+])
+def test_a_fire_the_route_refuses_fires_nothing(firing, sent, status, why):
+    """Mutation: the media type left unread -- red, the ``text/plain`` body fires."""
+    url, running, stopper = firing
+
+    said = httpx.post(f"{url}/family/fire", **sent)
+
+    assert said.status_code == status and why in said.json()["detail"]
+    assert running.snapshot()["last"] == [] and stopper.received == []
+
+
+def test_the_checker_asks_the_fire_route_and_hands_no_member_an_action(firing, hub, serve):
+    """Mutation: the checker's cue naming a member the table holds -- red, the answer
+    names that member and it is handed an action."""
+    url, running, stopper = firing
+
+    report = conformance.check_hub(url, pull="leo", fire=True)
+
+    assert report.status == 0, [str(finding) for finding in report.findings]
+    assert sum("fire" in finding.what for finding in report.findings) == 5
+    assert stopper.received == []
+    assert httpx.get(f"{url}/family/members/leo").json() == {"cue": None, "action": None}
+
+    hub.make({"pull": ["leo"]})
+    without = conformance.check_hub(serve(hub.app), fire=True)
+    assert without.status == 1
+    assert [finding.ok for finding in without.findings if "fire" in finding.what] == [False] * 5
+
+
+def test_the_vector_set_lists_each_case_the_hub_checker_asks(firing):
+    """Mutation: a case added to the checker and not to ``conformance/vectors.json`` -- red."""
+    import json
+    from pathlib import Path
+
+    import hearth
+
+    url, _, _ = firing
+    vectors = json.loads((Path(hearth.__file__).resolve().parents[2] / "conformance"
+                          / "vectors.json").read_text(encoding="utf-8"))
+    listed = [case["asks"].replace("{pull}", "leo") for case in vectors["hub"]][1:]
+
+    asked = [finding.what for finding in conformance.check_hub(url, pull="leo",
+                                                               fire=True).findings]
+
+    assert asked == listed

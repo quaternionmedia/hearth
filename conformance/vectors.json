@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "contract": "family/1",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "reading": {
     "version_is": "the coordinate every repository on family/1 shares (records/DRAFT-a-shared-tag-asserts-interoperability.md in the corpus): an implementation pins the version it replayed in its own suite, and `uv run qm interop` compares each pin against this one",
     "cases_are": "what `hearth check` asserts, by side, in the order it asks; a case with `needs` is asked only when the runner is given it",
@@ -33,6 +33,11 @@
     {"id": "audit-lists-members-and-deliveries", "asks": "GET /family/ lists the members and the recent deliveries"},
     {"id": "unknown-member-has-no-route", "asks": "a name the hub's table does not hold has no members route"},
     {"id": "pull-member-shape", "asks": "GET /family/members/{pull} is {cue, action}", "needs": "pull"},
-    {"id": "pull-member-events-at-once", "asks": "GET /family/members/{pull}/events streams the action at once", "needs": "pull"}
+    {"id": "pull-member-events-at-once", "asks": "GET /family/members/{pull}/events streams the action at once", "needs": "pull"},
+    {"id": "fire-other-media-type-refused", "asks": "a fire not sent as application/json is refused 415", "needs": "fire"},
+    {"id": "fire-not-json-refused", "asks": "a fire whose body is not JSON is refused 422 with its detail", "needs": "fire"},
+    {"id": "fire-without-a-block-refused", "asks": "a fire whose family is not an object is refused 422 with its detail", "needs": "fire"},
+    {"id": "fire-names-what-its-block-held", "asks": "a fire answers {named} with the names its block held", "needs": "fire"},
+    {"id": "fire-of-an-unknown-name-reaches-nobody", "asks": "a fire that names nobody the hub's table holds is recorded and reaches nobody", "needs": "fire"}
   ]
 }

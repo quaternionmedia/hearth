@@ -35,6 +35,11 @@ app.include_router(coordinator.router(
 running.fire({"number": "3", "name": "Second tune", "fired_at": fired_at}, block)
 ```
 
+Passing `fire=` to `router` serves `POST /family/fire`, which calls it with a
+cue and its family block ([`contract.md`](contract.md)). The exemplar passes
+its own fire, the one its trigger calls, and raises `coordinator.NotFired` to
+refuse a cue. Without `fire=` the route answers 404.
+
 Close it at the app's stop. `hearth check --hub URL` judges the running
 exemplar from outside, whichever way it runs the text. An importing exemplar
 takes a fix at its next dependency bump, and the version it pins names the

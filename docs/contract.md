@@ -64,6 +64,17 @@ A hub is a coordinator running in its exemplar's app
 | `GET /family/` | each member, how it is reached (`push`, `pull` or `local`), and each recent delivery's outcome: status, error, milliseconds from the fire |
 | `GET /family/members/<name>` | a pull member's last cue and action: `{"cue", "action"}` |
 | `GET /family/members/<name>/events` | the same, as a `text/event-stream` of `action` events |
+| `POST /family/fire` | fires `{"cue": {...}, "family": {name: action}}` through the exemplar's own fire and answers `{"named": [...]}`, the names the block held |
+
+`POST /family/fire` is served by a hub whose exemplar gives the route its
+fire; any other hub answers 404. The body is JSON sent as `application/json`:
+another media type is refused 415, and a body that is not JSON, or whose `cue`
+or `family` is not an object, 422 with a `detail`. An exemplar's fire may
+refuse a cue, 422 in its own words. The answer says which names the block
+held, never how each delivery went: that is read at `GET /family/`. The route
+asks for no account and carries no cross-origin header, so whoever reaches the
+hub's port can fire and a page of another origin cannot.
+`hearth check --hub URL --fire` asks it.
 
 A **push** member is sent `POST <url>/family/cue`. A **pull** member, a page
 with no server, reads its action from the hub, and the first read after a fire
