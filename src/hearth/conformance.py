@@ -9,8 +9,11 @@ from the POST to the member's answer, and from the POST to the event that
 carries the cue to a follower. That second figure is what a person watching a
 page waits for.
 
-``hearth check --hub URL [--pull NAME]`` asks a hub's side instead: what the hub
-is, its audit, and a pull member's routes and stream. ``hearth check --copy
+``hearth check --hub URL [--pull NAME] [--fire]`` asks a hub's side instead: what
+the hub is, its audit, and a pull member's routes and stream. ``--fire`` also
+asks ``POST /family/fire``, with bodies the hub refuses and one cue whose block
+names nobody the hub's table holds, so no member is handed an action; that cue
+stays in the hub's audit. ``hearth check --copy
 PATH`` asks whether an exemplar's coordinator is still hearth's template, and
 ``hearth fork PATH`` makes or updates one (``hearth.copies``).
 
@@ -203,11 +206,17 @@ def _check_events(client: httpx.Client, base: str, report: Report, name: object,
                    "" if seen is not None else f"no event named cue {number} within {timeout:g}s")
 
 
-def check_hub(url: str, pull: str | None = None, timeout: float = 5.0) -> Report:
+NOBODY = "hearth-conformance-nobody"
+FIRED = {"number": "hearth-conformance", "name": "a fire that names nobody", "fired_at": None}
+
+
+def check_hub(url: str, pull: str | None = None, timeout: float = 5.0,
+              fire: bool = False) -> Report:
     """The hub's side of the contract: what it is, its audit, and a pull member's routes.
 
     ``pull`` names a pull member the hub's table holds; without one, only the
-    routes every hub answers are asked.
+    routes every hub answers are asked. ``fire`` asks ``POST /family/fire`` as
+    well, of a hub whose exemplar serves it.
     """
     base = url.rstrip("/")
     report = Report(base)
@@ -237,7 +246,7 @@ def check_hub(url: str, pull: str | None = None, timeout: float = 5.0) -> Report
                    "GET /family/ lists the members and the recent deliveries",
                    f"{said.status_code} {str(audit)[:120]}")
 
-        said = client.get(f"{base}/family/members/hearth-conformance-nobody")
+        said = client.get(f"{base}/family/members/{NOBODY}")
         report.add(said.status_code == 404,
                    "a name the hub's table does not hold has no members route",
                    said.status_code)
@@ -262,7 +271,46 @@ def check_hub(url: str, pull: str | None = None, timeout: float = 5.0) -> Report
                            repr(exc))
             finally:
                 stream.close()
+
+        if fire:
+            _check_fire(client, base, report)
     return report
+
+
+def _check_fire(client: httpx.Client, base: str, report: Report) -> None:
+    """``POST /family/fire``: what it refuses, and one cue that names nobody."""
+    def refused(said: httpx.Response, status: int) -> bool:
+        answer = _json(said)
+        return said.status_code == status and isinstance(answer, dict) and bool(
+            answer.get("detail"))
+
+    said = client.post(f"{base}/family/fire", content=b"{}",
+                       headers={"Content-Type": "text/plain"})
+    report.add(refused(said, 415), "a fire not sent as application/json is refused 415",
+               f"{said.status_code} {said.text[:120]}")
+    said = client.post(f"{base}/family/fire", content=b"not json",
+                       headers={"Content-Type": "application/json"})
+    report.add(refused(said, 422), "a fire whose body is not JSON is refused 422 with its detail",
+               f"{said.status_code} {said.text[:120]}")
+    said = client.post(f"{base}/family/fire", json={"cue": FIRED, "family": [NOBODY]})
+    report.add(refused(said, 422),
+               "a fire whose family is not an object is refused 422 with its detail",
+               f"{said.status_code} {said.text[:120]}")
+
+    said = client.post(f"{base}/family/fire", json={"cue": FIRED, "family": {NOBODY: {}}})
+    answer = _json(said)
+    report.add(said.status_code == 200 and isinstance(answer, dict)
+               and answer.get("named") == [NOBODY],
+               "a fire answers {named} with the names its block held",
+               f"{said.status_code} {said.text[:120]}")
+    audit = _json(client.get(f"{base}/family/"))
+    last = audit.get("last") if isinstance(audit, dict) else None
+    mine = [entry for entry in last or [] if isinstance(entry, dict)
+            and entry.get("member") == NOBODY and entry.get("cue") == FIRED]
+    report.add(bool(mine) and mine[-1].get("via") is None and mine[-1].get("status") is None
+               and bool(mine[-1].get("error")),
+               "a fire that names nobody the hub's table holds is recorded and reaches nobody",
+               mine[-1] if mine else "no such delivery in GET /family/")
 
 
 def _json(response: object) -> object:
@@ -290,6 +338,9 @@ def main(argv: list[str] | None = None) -> int:
                        help="with --hub, a pull member in the hub's table to check the routes of; "
                             "its reads are reads like any other, so one after a fire is that "
                             "fire's delivery")
+    asked.add_argument("--fire", action="store_true",
+                       help="with --hub, also ask POST /family/fire: bodies it refuses, and "
+                            "one cue that names nobody, which stays in the hub's audit")
     asked.add_argument("--timeout", type=float, default=5.0)
     forked = sub.add_parser("fork", help="write hearth's coordinator template to PATH, or take "
                                          "the newest template into the copy there")
@@ -308,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         if len(found.changed) > 60:
             print(f"    ... {len(found.changed) - 60} more lines")
         return found.status
-    report = (check_hub(args.url, args.pull, args.timeout) if args.hub
+    report = (check_hub(args.url, args.pull, args.timeout, args.fire) if args.hub
               else check(args.url, args.action, args.timeout))
     print(f"hearth check {report.url}")
     for finding in report.findings:
