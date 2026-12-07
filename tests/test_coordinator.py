@@ -617,14 +617,69 @@ def test_the_checker_asks_the_fire_route_and_hands_no_member_an_action(firing, h
     report = conformance.check_hub(url, pull="leo", fire=True)
 
     assert report.status == 0, [str(finding) for finding in report.findings]
-    assert sum("fire" in finding.what for finding in report.findings) == 5
+    assert sum("fire" in finding.what for finding in report.findings) == 6
     assert stopper.received == []
     assert httpx.get(f"{url}/family/members/leo").json() == {"cue": None, "action": None}
 
     hub.make({"pull": ["leo"]})
     without = conformance.check_hub(serve(hub.app), fire=True)
     assert without.status == 1
-    assert [finding.ok for finding in without.findings if "fire" in finding.what] == [False] * 5
+    assert [finding.ok for finding in without.findings if "fire" in finding.what] == [False] * 6
+
+
+def test_a_delivery_s_row_carries_the_action_it_was_sent(hub, serve):
+    """A pull member's waiting action is read at the audit, and the read is no delivery.
+
+    Mutation: the action left off the row -- red here, and the checker's own case."""
+    running = hub.make({"pull": ["leo"]})
+    block = {"leo": {"scene": "2"}, "nobody": {"clock": "lap"}}
+
+    running.fire(CUE, block)
+    read = hub.client.get("/family/").json()["last"]
+    block["leo"]["scene"] = "changed after the fire"
+
+    assert [(row["member"], row["action"]) for row in read] == [
+        ("leo", {"scene": "2"}), ("nobody", {"clock": "lap"})]
+    assert [row["done"] for row in hub.client.get("/family/").json()["last"]] == [False, True]
+    assert hub.client.get("/family/").json()["last"][0]["action"] == {"scene": "2"}
+    assert conformance.check_hub(serve(hub.app)).status == 0
+
+
+def test_a_hub_whose_exemplar_refuses_the_checker_s_cue_conforms(serve):
+    """An exemplar's fire is its own: one that fires only what it knows refuses the cue
+    that names nobody, records nothing, and conforms.
+
+    Mutation: the checker taking only a fire that was answered -- red, the refusal fails.
+    Mutation: a refused cue that was recorded all the same passing -- red, see the second hub."""
+    running = coordinator.from_table({"pull": ["leo"]}, table=TABLE)
+
+    def only_its_own(cue: dict, block: dict) -> list[str]:
+        if set(block) - {"leo"}:
+            raise coordinator.NotFired("this house fires its own members only")
+        return running.fire(cue, block)
+
+    def records_then_refuses(cue: dict, block: dict) -> list[str]:
+        running.fire(cue, block)
+        raise coordinator.NotFired("refused, after the fact")
+
+    def a_hub(fire) -> str:
+        app = FastAPI()
+        app.include_router(coordinator.router(
+            lambda: running, lambda: coordinator.identity("test-hub", "test", "1"),
+            table=TABLE, fire=fire))
+        return serve(app)
+
+    try:
+        report = conformance.check_hub(a_hub(only_its_own), pull="leo", fire=True)
+        assert report.status == 0, [str(finding) for finding in report.findings]
+        assert running.snapshot()["last"] == []
+
+        wrong = conformance.check_hub(a_hub(records_then_refuses), fire=True)
+        assert [finding.what for finding in wrong.findings if not finding.ok] == [
+            "a fire that names nobody the hub's table holds is recorded with its action and "
+            "reaches nobody, or is refused and not recorded"]
+    finally:
+        running.close()
 
 
 def test_the_vector_set_lists_each_case_the_hub_checker_asks(firing):

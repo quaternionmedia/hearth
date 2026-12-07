@@ -61,7 +61,7 @@ A hub is a coordinator running in its exemplar's app
 | Route | Answer |
 |---|---|
 | `GET /family/identity` | `{"hub", "family", "contract": "family/1", "conformance", "version", "instance", "pid"}` |
-| `GET /family/` | each member, how it is reached (`push`, `pull` or `local`), and each recent delivery's outcome: status, error, milliseconds from the fire |
+| `GET /family/` | each member, how it is reached (`push`, `pull` or `local`), and each recent delivery: the cue, the member, the `action` it was sent, and the outcome: status, error, milliseconds from the fire |
 | `GET /family/members/<name>` | a pull member's last cue and action: `{"cue", "action"}` |
 | `GET /family/members/<name>/events` | the same, as a `text/event-stream` of `action` events |
 | `POST /family/fire` | fires `{"cue": {...}, "family": {name: action}}` through the exemplar's own fire and answers `{"named": [...]}`, the names the block held |
@@ -81,7 +81,13 @@ callers a loopback one. So a fire that carries `Forwarded`, `X-Forwarded-For`
 or `X-Real-IP` is refused 403 too, from loopback as from anywhere. A proxy
 that adds none of them still passes as loopback, and the route cannot tell.
 `hearth check --hub URL --fire` asks it, from the hub's machine; no case asks
-from another, so the refusal is hearth's own test's to hold.
+from another, so that refusal is hearth's own test's to hold. Its last cue
+hands one action to a name no table holds. A hub that takes it answers the
+name and records the delivery with its action, reaching nobody; a hub whose
+exemplar refuses it answers 422 and records nothing. Either conforms.
+
+A delivery's row carries its action, so what a pull member is waiting for is
+read at `GET /family/`, where a read is nobody's delivery.
 
 A **push** member is sent `POST <url>/family/cue`. A **pull** member, a page
 with no server, reads its action from the hub, and the first read after a fire

@@ -208,6 +208,8 @@ def _check_events(client: httpx.Client, base: str, report: Report, name: object,
 
 NOBODY = "hearth-conformance-nobody"
 FIRED = {"number": "hearth-conformance", "name": "a fire that names nobody", "fired_at": None}
+ASKED = {"asked": "by hearth's checker"}
+"""The action the checker's cue hands the name nobody holds, read back from the audit."""
 
 
 def check_hub(url: str, pull: str | None = None, timeout: float = 5.0,
@@ -245,6 +247,11 @@ def check_hub(url: str, pull: str | None = None, timeout: float = 5.0,
                    and isinstance(audit.get("last"), list),
                    "GET /family/ lists the members and the recent deliveries",
                    f"{said.status_code} {str(audit)[:120]}")
+        rows = audit.get("last") if isinstance(audit, dict) else None
+        rows = rows if isinstance(rows, list) else []
+        bare = [row for row in rows if not (isinstance(row, dict) and "action" in row)]
+        report.add(not bare, "each recent delivery carries the action it was sent",
+                   bare[0] if bare else f"{len(rows)} recent delivery(ies)")
 
         said = client.get(f"{base}/family/members/{NOBODY}")
         report.add(said.status_code == 404,
@@ -278,7 +285,11 @@ def check_hub(url: str, pull: str | None = None, timeout: float = 5.0,
 
 
 def _check_fire(client: httpx.Client, base: str, report: Report) -> None:
-    """``POST /family/fire``: what it refuses, and one cue that names nobody."""
+    """``POST /family/fire``: what it refuses, and one cue that names nobody.
+
+    An exemplar's fire may refuse that cue, 422 in its own words, and then
+    nothing is recorded; a hub that takes it records it with its action.
+    """
     def refused(said: httpx.Response, status: int) -> bool:
         answer = _json(said)
         return said.status_code == status and isinstance(answer, dict) and bool(
@@ -297,20 +308,35 @@ def _check_fire(client: httpx.Client, base: str, report: Report) -> None:
                "a fire whose family is not an object is refused 422 with its detail",
                f"{said.status_code} {said.text[:120]}")
 
-    said = client.post(f"{base}/family/fire", json={"cue": FIRED, "family": {NOBODY: {}}})
+    said = client.post(f"{base}/family/fire", json={"cue": FIRED, "family": {NOBODY: ASKED}},
+                       headers={"X-Forwarded-For": "192.0.2.7"})
+    report.add(refused(said, 403),
+               "a fire that carries a forwarding header is refused 403 with its detail",
+               f"{said.status_code} {said.text[:120]}")
+
+    said = client.post(f"{base}/family/fire", json={"cue": FIRED, "family": {NOBODY: ASKED}})
     answer = _json(said)
-    report.add(said.status_code == 200 and isinstance(answer, dict)
-               and answer.get("named") == [NOBODY],
-               "a fire answers {named} with the names its block held",
+    took = (said.status_code == 200 and isinstance(answer, dict)
+            and answer.get("named") == [NOBODY])
+    declined = refused(said, 422)
+    report.add(took or declined,
+               "a fire answers {named} with the names its block held, or refuses the cue 422 "
+               "with its detail",
                f"{said.status_code} {said.text[:120]}")
     audit = _json(client.get(f"{base}/family/"))
     last = audit.get("last") if isinstance(audit, dict) else None
     mine = [entry for entry in last or [] if isinstance(entry, dict)
             and entry.get("member") == NOBODY and entry.get("cue") == FIRED]
-    report.add(bool(mine) and mine[-1].get("via") is None and mine[-1].get("status") is None
-               and bool(mine[-1].get("error")),
-               "a fire that names nobody the hub's table holds is recorded and reaches nobody",
-               mine[-1] if mine else "no such delivery in GET /family/")
+    if declined:
+        kept = not mine
+        found: object = mine[-1] if mine else "refused, and no such delivery in GET /family/"
+    else:
+        kept = (len(mine) == 1 and mine[0].get("via") is None and mine[0].get("status") is None
+                and bool(mine[0].get("error")) and mine[0].get("action") == ASKED)
+        found = mine if mine else "no such delivery in GET /family/"
+    report.add(kept,
+               "a fire that names nobody the hub's table holds is recorded with its action and "
+               "reaches nobody, or is refused and not recorded", found)
 
 
 def _json(response: object) -> object:
