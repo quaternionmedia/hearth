@@ -72,9 +72,14 @@ another media type is refused 415, and a body that is not JSON, or whose `cue`
 or `family` is not an object, 422 with a `detail`. An exemplar's fire may
 refuse a cue, 422 in its own words. The answer says which names the block
 held, never how each delivery went: that is read at `GET /family/`. The route
-asks for no account and carries no cross-origin header, so whoever reaches the
-hub's port can fire and a page of another origin cannot.
-`hearth check --hub URL --fire` asks it.
+asks for no account. It answers a caller on the hub's own loopback only, and
+any other caller 403 with a `detail`; it carries no cross-origin header. So
+whoever runs on the hub's machine can fire, and neither another machine nor a
+page of another origin can. The caller is the connection's far address: a
+proxy on the hub's machine that forwards to it makes each of the proxy's
+callers a loopback one, and the route cannot tell.
+`hearth check --hub URL --fire` asks it, from the hub's machine; no case asks
+from another, so the refusal is hearth's own test's to hold.
 
 A **push** member is sent `POST <url>/family/cue`. A **pull** member, a page
 with no server, reads its action from the hub, and the first read after a fire
