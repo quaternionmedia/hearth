@@ -565,6 +565,25 @@ def test_a_fire_is_answered_for_a_caller_on_loopback_only(caller, status):
         assert "its own machine only" in said.json()["detail"]
 
 
+@pytest.mark.parametrize("header", ["Forwarded", "X-Forwarded-For", "X-Real-IP",
+                                    "x-forwarded-for"])
+def test_a_fire_that_carries_a_forwarding_header_is_refused_from_loopback(header):
+    """Mutation: the headers left unread -- red, each forwarded fire fires."""
+    fired: list[dict] = []
+    app = FastAPI()
+    app.include_router(coordinator.router(
+        lambda: None, lambda: coordinator.identity("test-hub", "test", "1"), table=TABLE,
+        fire=lambda cue, block: fired.append(cue) or list(block)))
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        said = client.post("/family/fire", json={"cue": CUE, "family": {"leo": {}}},
+                           headers={header: "for=192.0.2.7"})
+        plain = client.post("/family/fire", json={"cue": CUE, "family": {"leo": {}}})
+
+    assert said.status_code == 403 and header.lower() in said.json()["detail"]
+    assert plain.status_code == 200 and len(fired) == 1
+
+
 def test_a_connection_that_names_no_caller_is_not_on_loopback():
     assert not coordinator.on_loopback(None)
 

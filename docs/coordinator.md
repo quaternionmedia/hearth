@@ -39,9 +39,10 @@ Passing `fire=` to `router` serves `POST /family/fire`, which calls it with a
 cue and its family block ([`contract.md`](contract.md)). The exemplar passes
 its own fire, the one its trigger calls, and raises `coordinator.NotFired` to
 refuse a cue. Without `fire=` the route answers 404. With it, the route
-answers a caller on the hub's own loopback and refuses any other 403, so an
-exemplar behind a proxy on its machine passes `fire=` only where the proxy's
-callers may fire.
+answers a caller on the hub's own loopback and refuses any other 403, as it
+does a request that carries a forwarding header. A proxy on the hub's machine
+that adds no such header passes as loopback, so an exemplar behind one passes
+`fire=` only where the proxy's callers may fire.
 
 Close it at the app's stop. `hearth check --hub URL` judges the running
 exemplar from outside, whichever way it runs the text. An importing exemplar

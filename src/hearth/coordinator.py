@@ -380,6 +380,11 @@ family block in, the names the block held out. It raises ``NotFired`` to refuse.
 JSON = "application/json"
 
 
+FORWARDING = ("forwarded", "x-forwarded-for", "x-real-ip")
+"""The headers a proxy adds to what it forwards. A request that carries one came
+through a proxy or says it did, and either way its far address is not its caller's."""
+
+
 def on_loopback(host: str | None) -> bool:
     """Whether ``host``, a connection's far address, is this machine's loopback.
 
@@ -413,7 +418,9 @@ def router(coordinator: Callable[[], Coordinator | None], hub: Callable[[], dict
     ``application/json``, 415 otherwise, which a page of another origin cannot
     send unasked; the route carries no open header. It asks for no account
     and answers a caller on this machine's loopback only, 403 for any other
-    (``on_loopback``), so whoever runs on the hub's machine can fire.
+    (``on_loopback``), so whoever runs on the hub's machine can fire. A fire
+    that carries a forwarding header (``FORWARDING``) is refused 403 as well,
+    from loopback as from anywhere; a proxy that adds none still passes.
     """
     routes = APIRouter(prefix="/family", tags=list(tags))
 
@@ -425,6 +432,11 @@ def router(coordinator: Callable[[], Coordinator | None], hub: Callable[[], dict
         if not on_loopback(request.client.host if request.client else None):
             raise HTTPException(status_code=403,
                                 detail=f"{table} fires for a caller on its own machine only")
+        carried = [name for name in FORWARDING if name in request.headers]
+        if carried:
+            raise HTTPException(status_code=403,
+                                detail=f"{table} fires for no forwarded request: this one "
+                                       f"carries {', '.join(carried)}")
         sent = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if sent != JSON:
             raise HTTPException(status_code=415,
