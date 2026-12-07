@@ -77,7 +77,9 @@ any other caller 403 with a `detail`; it carries no cross-origin header. So
 whoever runs on the hub's machine can fire, and neither another machine nor a
 page of another origin can. The caller is the connection's far address: a
 proxy on the hub's machine that forwards to it makes each of the proxy's
-callers a loopback one, and the route cannot tell.
+callers a loopback one. So a fire that carries `Forwarded`, `X-Forwarded-For`
+or `X-Real-IP` is refused 403 too, from loopback as from anywhere. A proxy
+that adds none of them still passes as loopback, and the route cannot tell.
 `hearth check --hub URL --fire` asks it, from the hub's machine; no case asks
 from another, so the refusal is hearth's own test's to hold.
 

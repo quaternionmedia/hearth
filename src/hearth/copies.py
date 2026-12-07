@@ -49,7 +49,7 @@ OFF_MACHINE = re.compile(r"^(https?|ssh|git)://|^[\w.-]+@[\w.-]+:")
 # red until it does, so a release of hearth knows every template up to its own.
 KNOWN = ("daa4d36d4c5344f1", "81dd6354d2f5c4eb", "c40833899e4ec67a",
          "4377c038ac23d90b", "728ee5752f86518e",
-         "49fb757d4351380a")
+         "49fb757d4351380a", "3159b2c97d5a1a9a")
 
 
 @dataclass
